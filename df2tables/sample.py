@@ -137,15 +137,17 @@ def render_sample_df(df_type="pandas", to_file="df_table.html"):
         df,
         to_file=to_file,
         title=f"Example <b>{df_type.capitalize()}</b> DataFrame",
-        precision=3,
+        # precision=3,
         format_negatives=["measurement"],
         buttons=["copy", "excel"],
         render_opts={
             "locale_fmt": False,
             "unique_id": 1,
-            "reorder": 1,
+            # "reorder": 1,
             "load_column_control": 1,
             "dropdown_select_threshold": 12,
+            "table_theme" : "narrow",
+            # "table_theme" : "condensed"
         },
         js_opts={
             "language": {

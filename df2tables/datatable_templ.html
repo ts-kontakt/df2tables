@@ -202,6 +202,9 @@ table.dataTable td {
         font-size: 13px;
         color: gray;
     }
+    /* a status whose message was switched off (status_messages) must not
+       leave an empty gap above the table */
+    .dt-ajax-status[hidden] { display: none !important; }
     .dt-ajax-error { color: #b00020; font-weight: 600; }
     .dt-ajax-spinner {
         display: inline-block;
@@ -291,21 +294,21 @@ table.dataTable td {
     </style><!--[scripts-->
     <!-- CSS -->
     <!-- DataTables CSS -->
-    <link rel="stylesheet" href="https://cdn.datatables.net/3.1.4/css/dataTables.dataTables.min.css" integrity="sha384-IkYzSBi8dm4Cg6IWFobByqhtleZ+PI1q8HYZXz9QgfRw+9LiJ3uVKcGDIWZFa+0k" crossorigin="anonymous"><!-- Extensions CSS -->
-    <link rel="stylesheet" href="https://cdn.datatables.net/buttons/4.1.2/css/buttons.dataTables.min.css" integrity="sha384-DlajTtrz6QWl1tuHlioDLrxOdCLcs/fKhsl1IIKFoarjb+wvu84wtazdfEsNLNpO" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.datatables.net/3.1.6/css/dataTables.dataTables.min.css" integrity="sha384-IkYzSBi8dm4Cg6IWFobByqhtleZ+PI1q8HYZXz9QgfRw+9LiJ3uVKcGDIWZFa+0k" crossorigin="anonymous"><!-- Extensions CSS -->
+    <link rel="stylesheet" href="https://cdn.datatables.net/buttons/4.1.4/css/buttons.dataTables.min.css" integrity="sha384-WF/WKjQccFNmPkLyCpoELVSQ4GjRPTgwMT6oqlY31Lqb/eVTCzb5nGSB/gRj18pr" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdn.datatables.net/colreorder/3.1.2/css/colReorder.dataTables.min.css" integrity="sha384-BoHAO1+Cm4MbQ5dK2SooWY0ynsjjABcetMCsLKARvR8c7bESMreZ/j551/hnnK9n" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.datatables.net/columncontrol/2.1.2/css/columnControl.dataTables.min.css" integrity="sha384-6J0Yn5VflAFZlwwk6LE8FtuppORLtNUl3VhRACLvSgnqT8GA0XA2VTIgkIyf/piJ" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.datatables.net/fixedcolumns/6.1.1/css/fixedColumns.dataTables.min.css" integrity="sha384-E6DA5a374pncwNfU7fXSUW8i+e8NpV6O9uLAk46lYM6eMyzIvWogJ4lavgj9UYSN" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.datatables.net/columncontrol/2.1.3/css/columnControl.dataTables.min.css" integrity="sha384-6J0Yn5VflAFZlwwk6LE8FtuppORLtNUl3VhRACLvSgnqT8GA0XA2VTIgkIyf/piJ" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.datatables.net/fixedcolumns/6.1.2/css/fixedColumns.dataTables.min.css" integrity="sha384-E6DA5a374pncwNfU7fXSUW8i+e8NpV6O9uLAk46lYM6eMyzIvWogJ4lavgj9UYSN" crossorigin="anonymous">
     <!-- DataTables core (v3 is dependency free - no jQuery needed) -->
 
-    <script src="https://cdn.datatables.net/3.1.4/js/dataTables.min.js" integrity="sha384-Lg8qwUDhp1uuDJinT3SMR9sxQyVjC/2NPPFkbPahEVgqBRrWGI6zfmrgPYTaVgrS" crossorigin="anonymous"></script><!-- Buttons -->
+    <script src="https://cdn.datatables.net/3.1.6/js/dataTables.min.js" integrity="sha384-rVfYp8STHLI/DT3kKVVklJV5zZ6ftcylQbUjoULxlqrbHGJeZe9YcPLFMm10o2iM" crossorigin="anonymous"></script><!-- Buttons -->
 
-    <script src="https://cdn.datatables.net/buttons/4.1.2/js/dataTables.buttons.min.js" integrity="sha384-6XJm6yvMgGW3Vi8lCMi02aAI35eZ1syl8TQ8UovEVyHxaYv65hcG9XQG3CGMaK52" crossorigin="anonymous"></script>
-    <script src="https://cdn.datatables.net/buttons/4.1.2/js/buttons.html5.min.js" integrity="sha384-fo+TDvjtTcPEonjFXot7gjnBnVBliAxjxO7Et2INICR8O9P0KWV3Cs+Et3KYeVdD" crossorigin="anonymous"></script>
+    <script src="https://cdn.datatables.net/buttons/4.1.4/js/dataTables.buttons.min.js" integrity="sha384-RlrRYdhbKJjszH4xMfbJwGszbO+bM6ptOYW1lqORYh+g2JZaxA8D+CwxSVq/zyi+" crossorigin="anonymous"></script>
+    <script src="https://cdn.datatables.net/buttons/4.1.4/js/buttons.html5.min.js" integrity="sha384-oFTIHQCdETImDa5fu5tiPJcA2p8XSyd8VWvcb5PP9ak9qKfYcTzGsHrPOrlk1+oj" crossorigin="anonymous"></script>
 
     <script src="https://cdn.datatables.net/colreorder/3.1.2/js/dataTables.colReorder.min.js" integrity="sha384-vgZhOHeQkuIIv58qI5Iv24ohycjWBEMV95ScBiBcI47BWQjWMx7+ikxYvIdh/hUs" crossorigin="anonymous"></script>
-    <script src="https://cdn.datatables.net/columncontrol/2.1.2/js/dataTables.columnControl.min.js" integrity="sha384-w4xGD4Wd38z0wwe63unidRa52DFkhBipcbjO1jHzLA5naorG/T97Xh9ffmEBwlWw" crossorigin="anonymous"></script>
-    <script src="https://cdn.datatables.net/fixedcolumns/6.1.1/js/dataTables.fixedColumns.min.js" integrity="sha384-nRrn6dcIcl6pleyRL0cbKOaJGLyFGtTg6ZHdVaDSrtuQixTkAkpyNhk6yie+hV+d" crossorigin="anonymous"></script>
+    <script src="https://cdn.datatables.net/columncontrol/2.1.3/js/dataTables.columnControl.min.js" integrity="sha384-Q7dY+ESuONj3/cbM4qCX53hESdwRmiGEYigM7OVnF6inIcu3i8AMeI+lJosHo5/w" crossorigin="anonymous"></script>
+    <script src="https://cdn.datatables.net/fixedcolumns/6.1.2/js/dataTables.fixedColumns.min.js" integrity="sha384-K73Pb6/XuYR4gsywYV6gAVqwNP1LvyOlzcoaACz361Pn6kawa9OI8hwiewowx0Hy" crossorigin="anonymous"></script>
     <!--scripts]-->
     <!--head]-->
 </head>
@@ -411,7 +414,8 @@ table.dataTable td {
                     const searchNote = document.createElement("span");
                     searchNote.style.cssText = "margin: 0.5rem; font-size: 0.7rem; font-style: italic; display: inline-flex; color: #667";
                     searchNote.textContent = search_msg;
-                    const searchInput = document.querySelector("#" + TABLE_ID + "_wrapper .dt-search input.dt-input");
+                    const wrapper_el = document.getElementById(TABLE_ID + "_wrapper");
+                    const searchInput = wrapper_el ? wrapper_el.querySelector(".dt-search input.dt-input") : null;
                     if (searchInput) {
                         searchInput.insertAdjacentElement("afterend", searchNote);
                     }
@@ -586,20 +590,39 @@ table.dataTable td {
             }
 
             // The "copy" button writes the DISPLAYED text (with a '.'
-            // decimal) to the clipboard. The radio next to the button picks
-            // the decimal separator for numeric fields - dates, text and
-            // other cells stay untouched.
-            const copy_sep_form = '<span style="margin-left: 0.5rem; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.1rem;">' +
-                '<span style="font-size: 0.6rem; font-style: italic; color: #667;">Decimal separator</span>' +
-                '<form title="Decimal separator in copied text" style="display: inline-flex; gap: 0.5rem; align-items: center; font-size: 11px;">' +
-                '<label style="display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;">' +
-                '<input type="radio" name="copy_sep_' + TABLE_ID + '" value="." checked> (<span style="font-family: Consolas, monospace; font-size: 13px;">.</span>) dot</label>' +
-                '<label style="display: inline-flex; align-items: center; gap: 0.2rem; cursor: pointer;">' +
-                '<input type="radio" name="copy_sep_' + TABLE_ID + '" value=","> (<span style="font-family: Consolas, monospace; font-size: 13px;">,</span>) comma</label>' +
-                "</form></span>";
+            // decimal) to the clipboard. The segmented control next to the
+            // button picks the decimal separator for numeric fields - dates,
+            // text and other cells stay untouched. It also carries the
+            // fragment-portable CSS (compact toolbar + hidden DataTables 3
+            // header sort arrows): the template stylesheet does NOT travel
+            // with render_inline, so the widget must look right in any host
+            // page without extra CSS.
+            const copy_sep_form =
+                '<style>' +
+                '.cs-wrap{margin-left:.5rem;display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;color:#667}' +
+                '.cs-seg{display:inline-flex;border:1px solid #ccc;border-radius:6px;overflow:hidden;background:#fff}' +
+                '.cs-seg label{position:relative;margin:0;cursor:pointer}' +
+                '.cs-seg input{position:absolute;opacity:0;pointer-events:none}' +
+                '.cs-seg span{display:block;padding:.2rem .6rem;font:13px/1.2 Consolas,monospace;color:#333;user-select:none}' +
+                '.cs-seg label+label span{border-left:1px solid #ccc}' +
+                '.cs-seg label:hover span{background:#f0f0f0}' +
+                '.cs-seg input:checked+span{background:#0d6efd;color:#fff}' +
+                '.cs-seg input:focus-visible+span{outline:2px solid #0d6efd;outline-offset:-2px}' +
+                'div.dt-buttons{align-items:center!important}' +
+                'button.dt-button{padding:.2rem .5rem!important}' +
+                '.dt-length select.dt-input{padding:.2rem .5rem!important;line-height:1.2!important}' +
+                'table.dataTable .dt-column-order{display:none!important}' +
+                '</style>' +
+                '<span class="cs-wrap" title="Decimal separator in copied text">Decimal:' +
+                '<span class="cs-seg" role="radiogroup" aria-label="Decimal separator">' +
+                '<label><input type="radio" name="copy_sep_' + TABLE_ID + '" value="." checked><span>1.23</span></label>' +
+                '<label><input type="radio" name="copy_sep_' + TABLE_ID + '" value=","><span>1,23</span></label>' +
+                '</span></span>';  
+                
 
-            const add_copy_sep_form = function() {
-                const copy_btn = document.querySelector("#" + TABLE_ID + "_wrapper button.buttons-copy");
+            const setup_copy_toolbar = function() {
+                const wrapper_el = document.getElementById(TABLE_ID + "_wrapper");
+                const copy_btn = wrapper_el ? wrapper_el.querySelector("button.buttons-copy") : null;
                 if (copy_btn) {
                     copy_btn.insertAdjacentHTML("afterend", copy_sep_form);
                 }
@@ -634,7 +657,7 @@ table.dataTable td {
                 },
                 initComplete: function() {
                     search_info();
-                    add_copy_sep_form();
+                    setup_copy_toolbar();
                 }
             };
 
@@ -657,6 +680,17 @@ table.dataTable td {
             // same-origin credentials by default; FETCH_OPTS may override anything
             const fetch_init = Object.assign({ credentials: "same-origin" }, FETCH_OPTS);
             const SPINNER = '<span class="dt-ajax-spinner"></span>';
+            // status_messages (Python). '' switches a message off; '{n}' and
+            // '{error}' are placeholders. HTML on purpose: the default
+            // 'loaded' text bolds the row count.
+            const MSG_LOADING = /*[msg_loading*/ "Loading data\u2026" /*msg_loading]*/ ;
+            const MSG_LOADED = /*[msg_loaded*/ "Loaded <strong>{n}</strong> rows." /*msg_loaded]*/ ;
+            const MSG_ERROR = /*[msg_error*/ "Failed to load data: {error}" /*msg_error]*/ ;
+            const MSG_RETRY = /*[msg_retry*/ "Retry" /*msg_retry]*/ ;
+            // MSG_RETRY counts too: with autoload and only 'retry' enabled the
+            // loader bar must still exist, otherwise the retry button has no
+            // parent to be appended to.
+            const SHOW_STATUS = !!(MSG_LOADING || MSG_LOADED || MSG_ERROR || MSG_RETRY);
             let _table = null;    // DataTable instance once built
             let _loaded = false;  // first load done?
             let _loading = false; // fetch in progress?
@@ -668,14 +702,35 @@ table.dataTable td {
                 throw new Error("Unsupported data format: expected an array of rows or an object with a 'data' array");
             };
 
+            const fmt_status = function(tpl, vars) {
+                return Object.keys(vars).reduce(function(acc, key) {
+                    return acc.split("{" + key + "}").join(vars[key]);
+                }, tpl);
+            };
+
+            // Hide the loader bar once it has nothing left to show (message
+            // switched off, button already used up) - no empty gap remains.
+            const sync_bar = function() {
+                const bar = document.getElementById("dt_ajax_bar_" + TABLE_ID);
+                if (!bar) return;
+                const status = document.getElementById("dt_ajax_status_" + TABLE_ID);
+                const btn = document.getElementById("dt_ajax_btn_" + TABLE_ID);
+                const visible = (status && !status.hidden) ||
+                    (btn && btn.style.display !== "none") ||
+                    bar.querySelector(".dt-ajax-retry") !== null;
+                bar.style.display = visible ? "" : "none";
+            };
+
             // state: "" (idle/done) | "loading" (pulsing) | "error"
             const set_status = function(html, state) {
                 const el = document.getElementById("dt_ajax_status_" + TABLE_ID);
                 if (!el) return;
-                el.innerHTML = html;
+                el.innerHTML = html || "";
                 el.className = "dt-ajax-status" +
                     (state === "error" ? " dt-ajax-error" : "") +
                     (state === "loading" ? " dt-ajax-loading" : "");
+                el.hidden = !html;   // '' = the message was switched off
+                sync_bar();
             };
 
             const load_data = function() {
@@ -683,7 +738,16 @@ table.dataTable td {
                 _loading = true;
                 const btn = document.getElementById("dt_ajax_btn_" + TABLE_ID);
                 if (btn) btn.disabled = true;
-                set_status(SPINNER + "Loading data&#8230;", "loading");
+                // A retry button from an earlier failure is stale now - it is
+                // re-created below if this attempt fails again. Id + class
+                // lookup on purpose: a concatenated "#<TABLE_ID> ..." selector
+                // is invalid CSS for the hostile table ids Fix 1 tests use,
+                // and querySelector() would throw a SyntaxError synchronously
+                // (before fetch), killing the loader for that table.
+                const bar_el = document.getElementById("dt_ajax_bar_" + TABLE_ID);
+                const stale_retry = bar_el && bar_el.querySelector(".dt-ajax-retry");
+                if (stale_retry) stale_retry.remove();
+                set_status(MSG_LOADING ? SPINNER + MSG_LOADING : "", "loading");
 
                 fetch(data_url, fetch_init)
                     .then(response => {
@@ -714,25 +778,27 @@ table.dataTable td {
                             const tbl = document.getElementById(TABLE_ID);
                             if (tbl) tbl.classList.add("dt-ajax-fadein");
                         }
-                        set_status("Loaded <strong>" + rows.length.toLocaleString() + "</strong> rows.", "");
+                        // DOM first, status second: set_status() ends with
+                        // sync_bar(), which only reads what is visible
                         if (btn) btn.style.display = "none";
+                        set_status(MSG_LOADED ? fmt_status(MSG_LOADED, {n: rows.length.toLocaleString()}) : "", "");
                     })
                     .catch(err => {
                         console.error("[df2tables] ajax load failed:", err);
-                        set_status("Failed to load data: " + err.message, "error");
                         if (btn) {
                             btn.disabled = false; // click the button to retry
-                        } else {
+                        } else if (MSG_RETRY) {
                             // autoload mode has no button - add a retry one (only once)
                             const bar = document.getElementById("dt_ajax_bar_" + TABLE_ID);
                             if (bar && !bar.querySelector(".dt-ajax-retry")) {
                                 const retry = document.createElement("button");
                                 retry.className = "dt-ajax-btn dt-ajax-retry";
-                                retry.textContent = "Retry";
+                                retry.textContent = MSG_RETRY;
                                 retry.addEventListener("click", load_data);
                                 bar.appendChild(retry);
                             }
                         }
+                        set_status(MSG_ERROR ? fmt_status(MSG_ERROR, {error: err.message}) : "", "error");
                     })
                     .finally(() => {
                         _loading = false;
@@ -744,6 +810,12 @@ table.dataTable td {
                 // works both in the full page and in inline fragments.
                 const table_el = document.getElementById(TABLE_ID);
                 if (!table_el) return;
+                // autoload with every message switched off: no button, nothing
+                // to report -> no loader bar at all
+                if (AUTOLOAD && !SHOW_STATUS) {
+                    load_data();
+                    return;
+                }
                 const bar = document.createElement("div");
                 bar.id = "dt_ajax_bar_" + TABLE_ID;
                 bar.style.cssText = "margin: .25rem 0 .5rem;";

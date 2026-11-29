@@ -64,8 +64,75 @@ try:
 except ImportError:  # plain source-dir usage
     from sample import get_sample_df, render_sample_df
 
+# Visual themes live in themes.py; re-exported here so df2tables.THEMES (and
+# the CSS constants) keep working and this module stays focused on rendering.
+try:
+    from .themes import CONDENSED_CSS, NARROW_CSS, TABLE_THEME_PREFIX, THEMES
+except ImportError:  # plain source-dir usage
+    from themes import CONDENSED_CSS, NARROW_CSS, TABLE_THEME_PREFIX, THEMES
+
 # Configuration constants
 RENDER_NUM_FUNC = "#render_num"  # Placeholder for JS function injection
+
+# Class carried by the <table> of every FRAGMENT (render_inline / render_ajax):
+# it scopes the portable CSS below to this widget, so the host page's own
+# tables and cells are never touched.
+FRAGMENT_TABLE_CLASS = "df2t"
+
+# Cell width cap used by FRAGMENT_CSS.
+TRUNCATE_MAX_WIDTH = "20rem"
+
+# Rules a fragment cannot inherit: the full page gets them from the template
+# stylesheet (#tabcnt is width:fit-content, table.dataTable td is capped).
+# A fragment carries no stylesheet and DataTables' own CSS is width:100%, so a
+# long cell used to stretch its column to the whole host width. Only the table
+# width rule is new behaviour - the cell rule mirrors the template (DataTables 3
+# header cells are thead td, so they are capped as well, exactly as in a page).
+# Cell borders and font-size stay OUT on purpose: the template rule reads the
+# page-level :root variables, which do not exist in a host page (same reasoning
+# as the literal colours in ajax_css).
+FRAGMENT_CSS = (
+    # width: content-based table (the full page gets this from
+    # #tabcnt { width: fit-content }); margin: DataTables' own CSS is
+    # 'margin: 0 auto', which centres the BODY table inside .dt-scroll-body
+    # while the header table stays left -> 423 px column shift on a table
+    # narrower than its container. The template resets the same margins in
+    # #tabcnt table.dataTable.
+    f"table.dataTable.{FRAGMENT_TABLE_CLASS} {{ "
+    "width: max-content; margin-left: 0; margin-right: 0; }\n"
+    f"table.dataTable.{FRAGMENT_TABLE_CLASS} td {{\n"
+    f"    max-width: {TRUNCATE_MAX_WIDTH};\n"
+    "    white-space: nowrap;\n"
+    "    overflow: hidden;\n"
+    "    text-overflow: ellipsis;\n"
+    "}\n"
+    # FixedColumns needs the cell overflow visible - the same exception as the
+    # template stylesheet, all four selectors (td/th x start/left; DT3 header
+    # cells are td, th kept for symmetry so the drift test can pin the whole
+    # exception); matches nothing while the extension is off.
+    f"table.dataTable.{FRAGMENT_TABLE_CLASS} td.dtfc-fixed-start,\n"
+    f"table.dataTable.{FRAGMENT_TABLE_CLASS} td.dtfc-fixed-left,\n"
+    f"table.dataTable.{FRAGMENT_TABLE_CLASS} th.dtfc-fixed-start,\n"
+    f"table.dataTable.{FRAGMENT_TABLE_CLASS} th.dtfc-fixed-left "
+    "{ overflow: visible !important; }\n"
+)
+
+# Tags that live INSIDE the ajax_js regions: render() empties those regions, so
+# these must never be passed as replacements (comnt reports an inner tag that
+# was swallowed by the outer one).
+_AJAX_INNER_TAGS = (
+    "data_url", "button_label", "autoload", "fetch_opts",
+    "msg_loading", "msg_loaded", "msg_error", "msg_retry",
+)
+
+# render_ajax() status texts. '' switches a message off (nothing is rendered);
+# templates are HTML on purpose and support '{n}' / '{error}'.
+DEFAULT_STATUS_MESSAGES = {
+    "loading": "Loading data\u2026",          # the spinner is prepended
+    "loaded": "Loaded <strong>{n}</strong> rows.",
+    "error": "Failed to load data: {error}",
+    "retry": "Retry",                        # '' = no retry button at all
+}
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +146,12 @@ __all__ = [
     "get_sample_df",
     "render_nb",
     "show",
+    "FRAGMENT_TABLE_CLASS",
+    "FRAGMENT_CSS",
+    "TABLE_THEME_PREFIX",
+    "THEMES",
+    "CONDENSED_CSS",
+    "NARROW_CSS",
 ]
 
 
@@ -93,12 +166,18 @@ def html_tag(tag, content="", attrs=None, self_closing=False):
     return f"<{tag}{attr_str}>{content}</{tag}>"
 
 
+# An opener that never returns must not hang the caller: xdg-open can block on
+# a D-Bus/desktop lookup (seen in sandboxed runs with a fresh HOME).
+OPEN_TIMEOUT = 20
+
+
 def open_file(filename):
     """
     Opens a file with the default application in a cross-platform way.
 
     Purely cosmetic side effect: failures are reported but never propagate,
-    so a missing system opener cannot break an otherwise successful render.
+    so a missing (or hanging) system opener cannot break an otherwise
+    successful render.
     """
     filepath = str(filename)
     try:
@@ -106,7 +185,15 @@ def open_file(filename):
             os.startfile(filepath)
         else:
             opener = "open" if sys.platform == "darwin" else "xdg-open"
-            subprocess.run([opener, filepath], check=True, capture_output=True)
+            subprocess.run(
+                [opener, filepath], check=True, capture_output=True,
+                timeout=OPEN_TIMEOUT,
+            )
+    except subprocess.TimeoutExpired:
+        log.warning(
+            "opening '%s' timed out after %ss; open it manually",
+            filepath, OPEN_TIMEOUT,
+        )
     except subprocess.CalledProcessError as e:
         detail = e.stderr.decode() if e.stderr else "Unknown error"
         log.warning("failed to open file '%s': %s", filepath, detail)
@@ -145,13 +232,12 @@ class DataJSONEncoder(json.JSONEncoder):
 
 
 # --- complex cells & missing values: speed-first, basic previews ------------
-# Directive (2026-09-26): showing every special value by name is NOT critical
-# and nested structures only need a basic preview - both features are
-# implemented for SPEED. Hard floor (never compromised): no bare NaN/Infinity
-# token may reach a payload (invalid JSON), and to_js_array(raw=True) stays
+# Special values share a single label and nested structures get a bounded
+# preview, keeping rendering fast. Hard floor: no bare NaN/Infinity token may
+# reach a payload (invalid JSON), and to_js_array(raw=True) stays
 # Flask-jsonify-safe.
 DEFAULT_LIST_PREVIEW = 5
-LIST_PREVIEW = DEFAULT_LIST_PREVIEW  # historical name (former tablepl)
+LIST_PREVIEW = DEFAULT_LIST_PREVIEW
 _MISSING_LABEL = "NA"  # ONE label for every missing flavour (None/pd.NA/NaT/...)
 _CONTAINERS = (list, tuple, dict, set, frozenset)
 
@@ -412,8 +498,8 @@ def process_pandas(
     return data_arrays, columns_defs, search_columns, df_prepared
 
 
-# --- polars backend (folded in from the former tablepl.py; polars imports
-# stay function-local so `import df2tables` never requires polars) -----------
+# --- polars backend ----------------------------------------------------------
+# polars imports stay function-local so `import df2tables` never requires it.
 
 
 def _complex_cell_text(value, list_preview):
@@ -611,7 +697,7 @@ def _render_html_template(template_path, template_vars, *, strip_ajax=False):
         for tag_id in ("ajax_js", "ajax_css"):
             if _contains_tag(template_str, tag_id):
                 template_vars[tag_id] = ""
-        for tag_id in ("data_url", "button_label", "autoload", "fetch_opts"):
+        for tag_id in _AJAX_INNER_TAGS:          # was: 4 names in two places
             template_vars.pop(tag_id, None)
 
     return _render_html_template_text(template_str, template_vars)
@@ -634,7 +720,7 @@ def _render_inline_template(template_path, template_vars, add_scripts,
         for tag_id in ("ajax_js", "ajax_css"):
             if _contains_tag(fragment_template, tag_id):
                 replacements[tag_id] = ""
-        for tag_id in ("data_url", "button_label", "autoload", "fetch_opts"):
+        for tag_id in _AJAX_INNER_TAGS:          # was: 4 names in two places
             replacements.pop(tag_id, None)
     rendered = _render_html_template_text(fragment_template, replacements)
     return scripts + template_vars["table_markup"] + rendered
@@ -671,6 +757,14 @@ DEFAULT_RENDER_OPTS = {
     "scroll_collapse": True,
     "list_preview": DEFAULT_LIST_PREVIEW,
     "paging_warn_limit": None,  # None = the template default (500) stands
+    # inline fragments get the portable LAYOUT rules (truncation + table width
+    # + margin reset). False = the host owns the fragment's layout CSS - the
+    # AJAX loader css still ships (the loader must keep working), and a
+    # table_theme is then skipped with a warning: a theme needs the base layer.
+    "fragment_css": True,
+    # Table theme: None (default) = the built-in look, byte-identical output;
+    # a key of THEMES adds a visual layer. Works in all modes.
+    "table_theme": None,
 }
 
 _UNSET = object()
@@ -826,10 +920,112 @@ def _apply_format_negatives(df_prepared, columns_defs, format_negatives):
     )
 
 
-def _base_template_vars(final_opts, title, precision):
+def _with_table_classes(attrs, *extra):
+    """
+    Add classes to the <table> attributes (in place), keeping the caller's own.
+
+    The fragment class and, with a theme, the theme class are passed in here.
+    """
+    classes = [cls for cls in str(attrs.get("class") or "").split() if cls]
+    for cls in extra:
+        if cls and cls not in classes:
+            classes.append(cls)
+    attrs["class"] = " ".join(classes)
+    return attrs
+
+
+def _fragment_style(final_opts, ajax_css=""):
+    """
+    The <style> block prepended to a fragment: the AJAX loader CSS ALWAYS,
+    the portable layout CSS unless render_opts['fragment_css'] is False.
+    """
+    css = ajax_css or ""
+    if final_opts.get("fragment_css", DEFAULT_RENDER_OPTS["fragment_css"]):
+        css += FRAGMENT_CSS
+    return "<style>" + css + "</style>" if css else ""
+
+
+def _theme_class(final_opts):
+    """The df2t-theme-<key> class of the active theme ('' = no theme)."""
+    name = final_opts.get("table_theme")
+    if name is None or name == "":
+        return ""
+    if not isinstance(name, str) or name not in THEMES:
+        raise ValueError(
+            f"table_theme must be None or one of: {', '.join(THEMES)}, got {name!r}"
+        )
+    return TABLE_THEME_PREFIX + name
+
+
+def _theme_style(final_opts, *, fragment):
+    """
+    The theme <style> block ('' = no theme). It rides in the table_markup value,
+    so ONE emission point serves every mode and table_theme=None keeps the
+    output byte-identical.
+
+    A theme without its base layout layer is crippled in a fragment (no margin
+    reset -> the header/body column shift), so fragment_css=False skips it with
+    a warning: the host styles that fragment itself. The full page is not
+    affected by fragment_css - its base layer is the template stylesheet.
+    """
+    if not _theme_class(final_opts):
+        return ""
+    if fragment and not final_opts.get(
+        "fragment_css", DEFAULT_RENDER_OPTS["fragment_css"]
+    ):
+        warnings.warn(
+            "table_theme is ignored when fragment_css=False: a theme needs the "
+            "base layout rules; the host styles the fragment itself.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return ""
+    return "<style>" + THEMES[final_opts["table_theme"]] + "</style>"
+
+
+def _resolve_status_messages(status_messages):
+    """
+    Resolve render_ajax() status texts.
+
+    None -> defaults, False -> every message switched off (shortcut for an
+    all-'' dict), a dict overrides single entries (missing keys keep their
+    default). '' hides that message; for 'retry' it also means the autoload
+    retry button is never created.
+    """
+    if status_messages is None:
+        return dict(DEFAULT_STATUS_MESSAGES)
+    if status_messages is False:
+        return {key: "" for key in DEFAULT_STATUS_MESSAGES}
+    if not isinstance(status_messages, dict):
+        raise TypeError(
+            "status_messages must be None, False or a dict, got "
+            f"{type(status_messages).__name__}"
+        )
+    unknown = sorted(set(status_messages) - set(DEFAULT_STATUS_MESSAGES))
+    if unknown:
+        raise ValueError(
+            "Unknown status_messages key(s): " + ", ".join(unknown)
+            + ". Known keys: " + ", ".join(DEFAULT_STATUS_MESSAGES)
+        )
+    messages = dict(DEFAULT_STATUS_MESSAGES)
+    for key, value in status_messages.items():
+        if not isinstance(value, str):
+            raise TypeError(
+                f"status_messages['{key}'] must be a str, got "
+                f"{type(value).__name__}"
+            )
+        messages[key] = value
+    return messages
+
+
+def _base_template_vars(final_opts, title, precision, fragment=False):
     """
     Template vars shared by every template (regular and ajax): title, table
     identity/markup, scrolling, precision, locale formatting and logo.
+
+    fragment tells whether this render is an inline fragment (render_inline /
+    render_ajax without full_page) - only the theme emission and its
+    fragment_css guard care about it.
     """
     table_id = final_opts.get("table_id") or DEFAULT_RENDER_OPTS["table_id"]
     if final_opts.get("unique_id"):
@@ -847,11 +1043,21 @@ def _base_template_vars(final_opts, title, precision):
                 "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
             ),
         }
+    # The theme class lands on <table> in every mode from this one place (the
+    # fragment paths have already put FRAGMENT_TABLE_CLASS on the same attrs).
+    # The class is tied to the emitted CSS: a theme skipped by the fragment_css
+    # guard leaves no dead class behind.
+    theme_css = _theme_style(final_opts, fragment=fragment)
+    if theme_css:
+        _with_table_classes(attrs, _theme_class(final_opts))
 
     template_vars = {
         "title": str(title),
         "table_id": _js_json(table_id),
-        "table_markup": html_tag("table", attrs=attrs),
+        # the theme <style> rides in front of the table: one emission point for
+        # page and fragment, and it comes AFTER the fragment's base <style>
+        # (ajax_css -> FRAGMENT_CSS -> theme), which is the order contract.
+        "table_markup": theme_css + html_tag("table", attrs=attrs),
         "scroll_x": _js_json(bool(final_opts.get("scroll_x", True))),
         "scroll_y": _js_json(final_opts.get("scroll_y", "70vh")),
         "scroll_collapse": _js_json(bool(final_opts.get("scroll_collapse", True))),
@@ -974,7 +1180,9 @@ def render(
     _apply_reorder(final_opts, columns_defs)
     _apply_format_negatives(df_prepared, columns_defs, format_negatives)
 
-    template_vars = _base_template_vars(final_opts, title, precision)
+    template_vars = _base_template_vars(
+        final_opts, title, precision, fragment=_inline_scripts is not None
+    )
     # rows are already cleaned/labelled by the backend pipeline
     template_vars["tab_data"] = _js_json(
         data_arrays, cls=DataJSONEncoder, separators=(",", ":"), allow_nan=False
@@ -989,7 +1197,10 @@ def render(
             templ_path, template_vars, strip_ajax=True
         )
     else:
-        html_content = _render_inline_template(
+        # render_inline() is the ONLY caller that passes _inline_scripts, so
+        # this branch IS the fragment mode. final_opts is resolved here already -
+        # no second option pass (and no second round of warnings).
+        html_content = _fragment_style(final_opts) + _render_inline_template(
             templ_path, template_vars, _inline_scripts, strip_ajax=True
         )
     return _emit(html_content, to_file, startfile)
@@ -1027,12 +1238,12 @@ def render_inline(df, table_attrs=None, add_scripts=False, **kwargs):
     # Choose the final attributes before rendering. Both table markup and
     # TABLE_ID are filled in the same pass; no rendered HTML is scanned again.
     render_opts = kwargs.get("render_opts") or {}
-    attrs = {
+    attrs = _with_table_classes({
         "class": render_opts.get(
             "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
         ),
         **(table_attrs or {}),
-    }
+    }, FRAGMENT_TABLE_CLASS)
     return render(
         df,
         to_file=None,
@@ -1093,6 +1304,7 @@ def render_ajax(
     button_label="Load data",
     autoload=False,
     fetch_opts=None,
+    status_messages=None,
     render_opts=None,
     js_opts=None,
     templ_path=TEMPLATE_PATH,
@@ -1113,6 +1325,14 @@ def render_ajax(
     With autoload=False a button labelled `button_label` fetches the rows on
     click; with autoload=True they load immediately.
 
+    Status texts: `status_messages` is None (the English defaults), False
+    (every message off - the loader bar then disappears entirely in autoload
+    mode; a failed load in that mode has no Retry button), or a dict
+    overriding single entries of loading / loaded / error / retry. An empty
+    string switches that message off. The texts are HTML and support the
+    placeholders {n} (row count, 'loaded') and {error} (error message,
+    'error'), so the host page can translate them.
+
     Non-obvious arguments: fetch_opts is merged into fetch() (defaults to
     {"credentials": "same-origin"}); add_scripts prepends the DataTables CDN
     assets in fragment mode; table_attrs adds <table> attributes. Every
@@ -1131,13 +1351,15 @@ def render_ajax(
     if not full_page:
         # Inline fragment (default): retain the existing AJAX table markup
         # and id precedence, but choose everything before the render pass.
-        inline_attrs = {
-            "style": "width:100%;",
+        # No inline width here on purpose: 'width:100%' would beat the
+        # max-content rule of FRAGMENT_CSS (inline beats a stylesheet), and
+        # with fragment_css=False DataTables' own CSS supplies the 100% anyway.
+        inline_attrs = _with_table_classes({
             "class": final_opts.get(
                 "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
             ),
             **(table_attrs or {}),
-        }
+        }, FRAGMENT_TABLE_CLASS)
         explicit_id = (render_opts or {}).get("table_id") or (table_attrs or {}).get("id")
         if explicit_id:
             inline_attrs["id"] = explicit_id
@@ -1155,7 +1377,9 @@ def render_ajax(
     _apply_reorder(final_opts, columns_defs)
     _apply_format_negatives(df_prepared, columns_defs, format_negatives)
 
-    template_vars = _base_template_vars(final_opts, title, precision)
+    template_vars = _base_template_vars(
+        final_opts, title, precision, fragment=not full_page
+    )
     template_vars["tab_data"] = "[]"  # rows arrive via fetch(), never embedded
     template_vars["tab_columns"] = _columns_to_json(columns_defs)
     template_vars["search_columns"] = _js_json(search_columns, separators=(",", ":"))
@@ -1163,6 +1387,14 @@ def render_ajax(
     template_vars["button_label"] = _js_json(str(button_label), ensure_ascii=False)
     template_vars["autoload"] = _js_json(bool(autoload))
     template_vars["fetch_opts"] = _js_json(fetch_opts or {}, separators=(",", ":"))
+    # Status texts: only for tags the (possibly custom) template actually
+    # contains - an older template keeps its own hard-coded messages instead
+    # of failing the strict render.
+    template_str = _template_text(templ_path)
+    for key, text in _resolve_status_messages(status_messages).items():
+        tag_id = f"msg_{key}"
+        if _contains_tag(template_str, tag_id):
+            template_vars[tag_id] = _js_json(text)
     template_vars["js_opts"] = _js_json(_merge_buttons(js_opts, buttons))
 
     # NOTE: ajax_js / ajax_css are deliberately NOT passed - those regions
@@ -1176,7 +1408,7 @@ def render_ajax(
     # and table attributes are replacement values, never template syntax.
     ajax_css = comnt.get_tag_content("ajax_css", _template_text(templ_path))
     fragment = _render_inline_template(templ_path, template_vars, add_scripts)
-    fragment = "<style>" + ajax_css + "</style>" + fragment
+    fragment = _fragment_style(final_opts, ajax_css) + fragment
 
     if to_file:
         warnings.warn(
@@ -1219,7 +1451,18 @@ def render_nb(df, iframe=True, height=500, **kwargs):
         import IPython.display as disp
 
         if iframe:
-            disp.display(disp.HTML(iframe_content))
+            # IPython's HTML() warns "Consider using IPython.display.IFrame
+            # instead" whenever the whole value is a single <iframe> element.
+            # That advice does not apply here: IFrame only takes src= (a URL),
+            # while this payload is inline srcdoc (a complete, self-contained
+            # document), so silence exactly that message - otherwise every
+            # notebook cell prints it.
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message="Consider using IPython.display.IFrame instead",
+                )
+                disp.display(disp.HTML(iframe_content))
         else:
             disp.display(disp.HTML(html_content))
 
