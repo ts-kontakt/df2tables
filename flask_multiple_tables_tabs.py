@@ -2,9 +2,14 @@ import random
 from datetime import datetime, timedelta
 
 import pandas as pd
-from flask import Flask, render_template_string
+from flask import Flask, render_template_string, request
 
 import df2tables
+
+# Every theme shipped by the library (df2tables.THEMES, today: condensed and
+# narrow). ?theme=<name> in the page URL switches every table on the page to
+# it - one render_opts key per table; "default" is the built-in look.
+THEMES = ["default", *df2tables.THEMES]
 
 PAGE_TEMPLATE = """
 <!DOCTYPE html>
@@ -60,6 +65,31 @@ PAGE_TEMPLATE = """
         .feature-list li {
             margin: 0.3em 0;
         }
+        /* the demo's own theme switch - plain links: the theme is a server-side
+           render option, not a client-side class swap */
+        .theme-switch {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.6em;
+            margin: 0 0 1.2em;
+            font-size: 0.9rem;
+        }
+        .theme-switch .label { color: #666; }
+        .theme-switch a {
+            padding: 0.25em 0.9em;
+            border: 1px solid #ccc;
+            border-radius: 999px;
+            text-decoration: none;
+            color: #0a2540;
+            background: #fff;
+        }
+        .theme-switch a.active {
+            background: #0a2540;
+            border-color: #0a2540;
+            color: #fff;
+            font-weight: 600;
+        }
     </style>
 
     <script>
@@ -78,6 +108,18 @@ PAGE_TEMPLATE = """
 
     <h1>df2tables: Multiple DataFrame Rendering Demo</h1>
     <p>Explore different configurations and styling options for rendering pandas DataFrames as interactive DataTables.</p>
+
+    <div class="theme-switch">
+        <span class="label">Table theme:</span>
+        {% for name in themes %}
+        <a href="?theme={{ name }}" class="{{ 'active' if theme == name else '' }}">{{ name|capitalize }}</a>
+        {% endfor %}
+        <span class="label">
+            &mdash; one option for every table on this page:
+            <code>render_opts={"table_theme": "&lt;name&gt;"}</code>
+            (a theme is a CSS layer: it never changes the data, the search or the export)
+        </span>
+    </div>
 
     <div id="tabs">
         <ul>
@@ -293,7 +335,18 @@ app = Flask(__name__)
 
 @app.route("/")
 def display_tables():
-    """Render four DataFrames, each with a different dataset and configuration."""
+    """Render four DataFrames, each with a different dataset and configuration.
+
+    ``?theme=narrow`` switches ALL four tables to the opt-in 'narrow' table
+    theme - the switch lives in the page HTML, the theme itself is one
+    render_opts key per table (a CSS layer: data, search and export are
+    untouched).
+    """
+    theme = request.args.get("theme", "default")
+    if theme not in THEMES:
+        theme = "default"
+    theme_opts = {"table_theme": theme} if theme != "default" else {}
+
     # Table 1: mixed-type dataset with default styling and column reorder.
     # add_scripts=True: this fragment also carries the DataTables CSS/JS
     # assets for tabs 1-3 - nothing is hardcoded in PAGE_TEMPLATE.
@@ -301,7 +354,7 @@ def display_tables():
         generate_random_dataframe(),
         table_attrs={"class": "display"},
         format_negatives=True,
-        render_opts={"reorder": True},
+        render_opts={"reorder": True, **theme_opts},
         add_scripts=True,
     )
 
@@ -320,6 +373,7 @@ def display_tables():
         precision=4,
         table_attrs={"class": "display compact hover"},
         format_negatives=["margin", "revenue"],
+        render_opts=theme_opts or None,
         js_opts=cfg2,
     )
 
@@ -337,7 +391,7 @@ def display_tables():
     table3_html = df2tables.render_inline(
         generate_wide_dataframe(),
         table_attrs={"class": "display"},
-        render_opts={"load_column_control": False},
+        render_opts={"load_column_control": False, **theme_opts},
         js_opts=cfg3,
     )
 
@@ -348,6 +402,7 @@ def display_tables():
         generate_contacts_dataframe(),
         add_scripts=True,
         table_attrs={"class": "display compact"},
+        render_opts=theme_opts or None,
         js_opts={"pageLength": 5},
     )
 
@@ -357,6 +412,8 @@ def display_tables():
         table2_html=table2_html,
         table3_html=table3_html,
         table4_html=table4_html,
+        theme=theme,
+        themes=THEMES,
     )
 
 

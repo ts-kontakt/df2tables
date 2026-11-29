@@ -23,7 +23,7 @@ Run:
     then open http://127.0.0.1:5057/
 """
 
-from flask import Flask, Response, render_template_string
+from flask import Flask, Response, render_template_string, request
 
 import df2tables as df2t
 
@@ -31,6 +31,11 @@ app = Flask(__name__)
 
 BUTTON_ROWS = 5_000     # small dataset - the click responds instantly
 AUTO_ROWS = 250_000     # large dataset - slow endpoint => visible animation
+
+# Every theme shipped by the library (df2tables.THEMES). ?theme=<name> switches
+# BOTH AJAX tables to it - the page fragment and the tab-2 fragment fetched
+# later; "default" is the built-in look.
+THEMES = ["default", *df2t.THEMES]
 
 print(f"Generating DataFrames ({BUTTON_ROWS:,} + {AUTO_ROWS:,} rows) ...")
 DF_BUTTON = df2t.get_sample_df("pandas", size=BUTTON_ROWS)
@@ -126,12 +131,26 @@ PAGE = """<!DOCTYPE html>
         .badge.wait { background: #fef3c7; color: #92400e; }
         .badge.auto { background: #d1fae5; color: #065f46; }
 
-        .table-host table.dataTable td {
+        /* The demo's own cell styling: :not(...) keeps it out of the way when
+           ANY df2t-theme-* is on - a theme is a CSS layer, so a host rule
+           aimed at the themed table would otherwise win over it. */
+        .table-host table.dataTable:not([class*="df2t-theme-"]) td {
             white-space: nowrap;
             font-size: 0.875rem;
         }
         .table-host table.dataTable td span { float: right; }
         .table-host { overflow-x: auto; }
+
+        /* demo theme switch - plain links: the theme is a server-side render
+           option (render_opts={"table_theme": ...}), not a class swap */
+        .theme-switch { display: flex; align-items: center; flex-wrap: wrap;
+                        gap: .6em; margin: 0 0 18px; font-size: .9rem;
+                        color: var(--muted); }
+        .theme-switch a { padding: 3px 14px; border: 1px solid var(--card-border);
+                          border-radius: 999px; text-decoration: none;
+                          color: var(--ink); background: #fff; font-size: .85rem; }
+        .theme-switch a.active { background: var(--ink); border-color: var(--ink);
+                                 color: #fff; font-weight: 600; }
     </style>
 
     <script>
@@ -147,9 +166,14 @@ PAGE = """<!DOCTYPE html>
                             const host = document.getElementById("tab2-host");
                             if (host && !host.dataset.loaded) {
                                 host.dataset.loaded = "1";
-                                $.get("/table-auto").done(function (fragment) {
-                                    $(host).html(fragment);
-                                });
+                                // the theme travels as a query parameter: the
+                                // fragment is generated server-side, so the
+                                // switch has to reach that route too
+                                const theme = document.body.dataset.theme || "default";
+                                $.get("/table-auto?theme=" + encodeURIComponent(theme))
+                                    .done(function (fragment) {
+                                        $(host).html(fragment);
+                                    });
                             }
                         }
                     }
@@ -158,7 +182,7 @@ PAGE = """<!DOCTYPE html>
         })(jQuery);
     </script>
 </head>
-<body>
+<body data-theme="{{ theme }}">
     <h1>df2tables.render_ajax() &mdash; two loading modes</h1>
     <p class="lead">
         Both tables are rendered with <code>render_ajax()</code> from the
@@ -167,6 +191,15 @@ PAGE = """<!DOCTYPE html>
         fragments are embedded directly, exactly like
         <code>render_inline()</code> output.
     </p>
+
+    <div class="theme-switch">
+        <span>Table theme:</span>
+        {% for name in themes %}
+        <a href="?theme={{ name }}" class="{{ 'active' if theme == name else '' }}">{{ name|capitalize }}</a>
+        {% endfor %}
+        <span>&mdash; applies to both AJAX tables via
+        <code>render_opts={"table_theme": "&lt;name&gt;"}</code></span>
+    </div>
 
     <div id="tabs">
         <ul>
@@ -228,6 +261,18 @@ PAGE = """<!DOCTYPE html>
 """
 
 
+def requested_theme():
+    """The theme asked for in the URL, or 'default' for anything unknown."""
+    theme = request.args.get("theme", "default")
+    return theme if theme in THEMES else "default"
+
+
+def theme_render_opts():
+    """render_opts for the requested theme (None = the standard look)."""
+    theme = requested_theme()
+    return {"table_theme": theme} if theme != "default" else None
+
+
 @app.route("/")
 def home():
     """Landing page: tab 1 fragment embedded, tab 2 injected on activation."""
@@ -240,6 +285,7 @@ def home():
         autoload=False,
         precision=2,
         format_negatives=["measurement"],
+        render_opts=theme_render_opts(),
         add_scripts=True,
     )
     return render_template_string(
@@ -247,6 +293,8 @@ def home():
         ajax_button=ajax_button,
         button_rows=f"{BUTTON_ROWS:,}",
         auto_rows=f"{AUTO_ROWS:,}",
+        theme=requested_theme(),
+        themes=THEMES,
     )
 
 
@@ -261,6 +309,8 @@ def table_auto():
         autoload=True,
         precision=2,
         format_negatives=["measurement"],
+        # the theme arrives as ?theme=... from the tab-activation request
+        render_opts=theme_render_opts(),
     )
 
 

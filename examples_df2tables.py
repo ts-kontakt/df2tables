@@ -159,32 +159,44 @@ def create_complex_polars_dataframe(num_rows=200):
                 for i in range(num_rows)
             ],
             "duration": [
-                pl.duration(seconds=random.randint(0, 3600)) for _ in range(num_rows)
+                # real timedelta values -> polars Duration dtype (pl.duration()
+                # expressions here would end up as opaque Object cells)
+                timedelta(seconds=random.randint(0, 3600))
+                for _ in range(num_rows)
             ],
         }
     )
 
 
-def render_random_table(num_rows: int = 10_000, cfg=None):
+def render_random_table(num_rows: int = 10_000, cfg=None, theme=None):
     """Render a random DataFrame to an HTML table file.
 
     Args:
         num_rows: Number of rows to generate. Higher values produce larger files
                    and longer render times. Above ~50k rows consider using
                    startfile=False.
+        cfg: extra DataTables options merged into the table (js_opts).
+        theme: optional table theme, one of ``df2t.THEMES`` -
+                   ``"condensed"`` (dense table, everything in the condensed
+                   face, zebra) or ``"narrow"`` (booktabs-like: text in Inter
+                   Tight, headers and numbers condensed). ``None`` is the
+                   standard look. The output file name carries the theme name,
+                   so the renderings can be compared side by side.
     """
     if cfg is None:
         cfg = {}
-    
+
     df = create_random_dataframe(num_rows=num_rows)
-    outfile = get_output_path("rnd_table2.html")
+    suffix = f"_{theme}" if theme else ""
+    outfile = get_output_path(f"rnd_table2{suffix}.html")
     df2t.render(
         df,
         to_file=str(outfile),
         precision=3,
         title=f"Example Diverse Random Data {num_rows:,d} rows!".replace(",", " "),
         format_negatives=True,
-        js_opts=cfg
+        render_opts={"table_theme": theme} if theme else None,
+        js_opts=cfg,
     )
     print(f"Saved to: {outfile}")
 
@@ -214,7 +226,8 @@ def render_installed_packages():
     print(f"Saved to: {outfile}")
 
 
-def render_stock_prices(primary_ticker="SPY", alternative_ticker="GLD", years_back=10):
+def render_stock_prices(primary_ticker="SPY", alternative_ticker="GLD", 
+    years_back=10, theme="narrow"):
     """Fetch and render historical daily closing prices for two tickers.
 
     Requires: pip install yfinance
@@ -233,7 +246,10 @@ def render_stock_prices(primary_ticker="SPY", alternative_ticker="GLD", years_ba
     price_data = yf.download(tickers, start=start_date, end=end_date)
 
     outfile = get_output_path("price_data.html")
-    df2t.render(price_data.reset_index(), to_file=str(outfile), title="Price data")
+    
+    df2t.render(price_data.reset_index(),
+    render_opts={"table_theme": theme},
+    to_file=str(outfile), title="Price data")
     print(f"Saved to: {outfile}")
 
 
@@ -271,6 +287,9 @@ config = {
         "top1end": "info",
         "topend": "search",
     },
+    'locale_fmt': True, 
+    
+    
     "language": {
         "searchPlaceholder": "Search in all text columns"
     },
@@ -282,10 +301,19 @@ config = {
 }
 
 if __name__ == "__main__":
+    tdf = create_random_dataframe2()
     # Large dataset example (uncomment to run):
     # render_random_table(500_000, cfg=config)
-  
+
     render_polars_dataframe(300, config)
     render_installed_packages()
     render_random_table(10_000)
-    render_stock_prices("SPY", "GLD")
+    # The same data with the opt-in table themes
+    # (render_opts={"table_theme": <name>}), written next to the default file:
+    #   condensed - dense "trading table": everything in IBM Plex Sans
+    #               Condensed 12px, zebra, per-column separators
+    #   narrow    - booktabs-like "Kimi" typography: text in Inter Tight,
+    #               headers and numbers in the condensed face, rules only
+    for theme_name in df2t.THEMES:
+        render_random_table(10_000, theme=theme_name)
+    render_stock_prices("SPY", "GLD", theme="condensed") 

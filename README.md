@@ -6,7 +6,7 @@
 
 By rendering tables directly from JavaScript arrays, this tool delivers **fast performance and compact file sizes**, enabling smooth browsing of large datasets while maintaining full responsiveness. For datasets where you'd rather not embed the rows at all, `render_ajax()` lets the same table fetch its data from an API endpoint at runtime instead - see [Main Functions](#main-functions).
 
-**Minimal dependencies**: only `pandas` ***or*** `polars` (you don’t need pandas installed if using polars).
+**Zero dependencies** - you just need `pandas` ***or*** `polars` installed (you don’t need pandas if using polars).
 
 Converting a DataFrame to an interactive table takes just one function call:
 
@@ -20,13 +20,13 @@ render_ajax(df, data_url, **kwargs)
 
 ## Features
 
-- Converts `pandas` and `polars` DataFrames  into interactive standalone HTML tables
+- Converts `pandas` and `polars` DataFrames into interactive standalone HTML tables
 - **Web Framework Ready**: Specifically designed for easy embedding in Flask, Django, FastAPI, and other web frameworks
 - **On-demand / AJAX loading**: `render_ajax()` renders a table whose rows are fetched from an API endpoint at runtime (paired with `to_js_array()` on the server side) instead of being embedded in the page at generation time
-- Browse **large datasets** using filters and sorting 
-- Works **independently of Jupyter** or a running web server (though [notebook](#rendering-in-notebook) rendering is supported) 
+- Browse **large datasets** using filters and sorting
+- Works **independently of Jupyter** or a running web server (though [notebook](#rendering-in-notebook) rendering is supported)
 - Useful for training dataset inspection and feature engineering: Quickly browse through large datasets, identify outliers, and catch data quality issues interactively
-- **Customization**: [Configuring DataTables from Python](#configure-datatables-directly-from-python-using-js_opts) 
+- **Customization**: [Configuring DataTables from Python](#configure-datatables-directly-from-python-using-js_opts)
 
 ## Screenshots
 
@@ -128,6 +128,8 @@ df2t.render(
 - `scroll_collapse` (bool): Collapse the container height when there are fewer rows than `scroll_y` (default: True)
 - `list_preview` (int): How many elements of a list/dict cell are shown in its basic preview before the tail is elided (default: 5)
 - `paging_warn_limit` (int | None): Row-count threshold for the in-page performance warning when paging is disabled; `None` keeps the template default (500) (default: None)
+- `fragment_css` (bool): Include the portable layout `<style>` block in inline fragments; set to `False` when the host page styles the table itself (default: True)
+- `table_theme` (str | None): Apply a visual theme - `"condensed"` or `"narrow"`; `None` is the built-in look (see [Table themes](#table-themes)) (default: None)
 
 **Returns:**
 
@@ -143,7 +145,7 @@ df2t.render(
 - `RuntimeError`: If the template cannot be read or rendered
 - `OSError`: If the output file at `to_file` cannot be written
 
-> All of the above now raise unconditionally - see [Error Handling](#error-handling) for what changed.
+> All of the above raise unconditionally - see [Error Handling](#error-handling).
 
 ---
 
@@ -165,11 +167,13 @@ This function is designed for integration with web applications and has the foll
 - Returns only the `<table>` markup and the associated JavaScript
 - Excludes `<html>`, `<head>`, and `<body>` tags
 - Useful for pages with multiple tables, as you can assign unique IDs via the `table_attrs` dictionary (e.g., `{'id': 'my-unique-table'}`)
-- By default (`add_scripts=False`), the snippet does not include jQuery or DataTables library dependencies. You must include them manually in your host HTML page for the table to function correctly. Set `add_scripts=True` to prepend the CDN `<link>`/`<script>` assets to the returned snippet.
+- By default (`add_scripts=False`), the snippet does not include the DataTables library or its extension assets - you must include them manually in your host HTML page for the table to work. Set `add_scripts=True` to prepend the CDN `<link>`/`<script>` assets to the returned snippet.
 
 The **`table_attrs`** argument accepts a dictionary of HTML table attributes, such as an ID or CSS class. This is especially useful for multiple tables on a single page (each must have a different ID). For `render_inline`, use `table_attrs` instead of the `render_opts['table_id']` option. If you don't pass an `id`, each call generates its own unique one automatically.
 
 **Note:** Some arguments from `render()` are not applicable here, such as `title`, `display_logo`, or `startfile`, because the returned HTML contains only the table element and its initialization script.
+
+**Fragment stylesheet:** a fragment ships a small `<style>` block of its own with the table *layout* rules (content-wide table, margin reset, cell truncation), scoped to `table.dataTable.df2t` so the host page's tables are never touched. Turn it off with `render_opts={"fragment_css": False}` when the host page styles the table itself; the AJAX loader CSS still ships. To override a single declaration, use a more specific host rule, e.g. `#my-page .df2t td { max-width: 30em }`.
 
 **Example:**
 
@@ -195,6 +199,7 @@ df2t.render_ajax(
     button_label: str = "Load data",
     autoload: bool = False,
     fetch_opts: Optional[dict] = None,
+    status_messages: Optional[dict] = None,
     render_opts: Optional[dict] = None,
     js_opts: Optional[dict] = None,
     templ_path: str = TEMPLATE_PATH,
@@ -222,7 +227,29 @@ By default it returns an **inline fragment**, the same shape as `render_inline()
 - `button_label`: label of the "load data" button, used only when `autoload=False` (default: "Load data")
 - `autoload`: if `True`, rows are fetched immediately with no button - a pulsing "Loading data…" indicator is shown, with a Retry button shown only on failure. If `False` (default), the rows are fetched on click of the `button_label` button
 - `fetch_opts`: dict merged into the `fetch()` call's options (defaults to `{"credentials": "same-origin"}`)
-- `templ_path`: path to the HTML template - a custom template must contain the same comnt tags as the bundled `datatable_templ.html`, **including the AJAX loader regions and the `data_url` / `button_label` / `autoload` / `fetch_opts` tags** (see [Custom Templates](#custom-templates))
+- `status_messages`: texts of the loader status line. `None` (default) = English defaults; `False` = every message switched off; or a dict overriding single entries. An empty string switches that message off. The texts are **HTML** and support the placeholders `{n}` (row count) and `{error}` (error message), so a fully translated page is one argument away:
+
+  | key | default |
+  |---|---|
+  | `loading` | `Loading data…` (the spinner is prepended) |
+  | `loaded` | `Loaded <strong>{n}</strong> rows.` |
+  | `error` | `Failed to load data: {error}` |
+  | `retry` | `Retry` — `''` also means the autoload Retry button is never created |
+
+  ```python
+  # hide the redundant "Loaded N rows." (the page has its own KPI counters)
+  df2t.render_ajax(df, "/api/table", status_messages={"loaded": ""})
+  # Polish page, everything translated
+  df2t.render_ajax(df, "/api/table", status_messages={
+      "loading": "Trwa łączenie z CDN…",
+      "loaded": "Załadowano <strong>{n}</strong> wierszy.",
+      "error": "Nie udało się pobrać danych: {error}",
+      "retry": "Ponów",
+  })
+  # a silent loader (no status line at all)
+  df2t.render_ajax(df, "/api/table", autoload=True, status_messages=False)
+  ```
+- `templ_path`: path to the HTML template - a custom template must contain the same comnt tags as the bundled `datatable_templ.html`, **including the AJAX loader regions and the `data_url` / `button_label` / `autoload` / `fetch_opts` tags** (see [Custom Templates](#custom-templates)). The `msg_loading` / `msg_loaded` / `msg_error` / `msg_retry` tags are optional: an older template without them simply keeps its own hard-coded texts (no error)
 - `full_page`: return a complete standalone HTML document instead of the default inline fragment
 - `add_scripts`: prepend the DataTables CDN `<link>`/`<script>` block (inline mode only; default: False)
 - `table_attrs`: extra HTML attributes for the `<table>` element (inline mode only). If you don't pin an `id` here (or via `render_opts['table_id']`), each call generates its own unique one automatically
@@ -324,6 +351,27 @@ The following are kept for backward compatibility but will be removed in a futur
 - `num_html` - renamed to `format_negatives`; pass `format_negatives=...` instead
 - `load_datatables()` - **removed** (it was a no-op and hasn't been needed since v0.1.8); any remaining import of it now fails - just delete it
 
+## Table themes
+
+A ready-made visual style can be switched on with one option, in all three
+modes (`render()`, `render_inline()`, `render_ajax()`):
+
+```python
+df2tables.render(df, render_opts={"table_theme": "condensed"})
+```
+
+Built-in themes (`list(df2tables.THEMES)`):
+
+- **`condensed`** — dense look: condensed face throughout, zebra striping,
+  per-column separators.
+- **`narrow`** — booktabs look: body keeps the default face, condensed header
+  band, no zebra.
+
+A theme is a pure CSS layer on top of the layout — it never touches the data
+or the DataTables features, works in fragments and full pages alike, and is
+scoped to the table's own class (self-contained, no external font requests).
+Widget chrome (search box, pager, …) and number formatting are not themed.
+
 ## Configure DataTables directly from Python using `js_opts`
 
 Customize DataTables behavior directly from Python using the `js_opts` parameter. This allows you to control [DataTables options](https://datatables.net/reference/option/) and [features](https://datatables.net/reference/feature/) without modifying the HTML template.
@@ -347,7 +395,7 @@ custom_cfg = {
     "layout": {
         "topStart": "info",
         "top1Start": "pageLength",
-        "topEnd": "search", 
+        "topEnd": "search",
         "bottomEnd": "paging"
     }
 }
@@ -358,12 +406,12 @@ df2t.render(df, js_opts=custom_cfg, to_file="localized_table.html")
 
 Disable pagination and enable vertical and horizontal scrolling for easier navigation of large datasets.
 
-_Note_: Using `scrollY` with disabled `paging` can be slow for large DataFrames. Rendering more than 500 rows with `paging: False` also triggers a performance-warning banner in the browser (that threshold isn't currently configurable from Python).
+_Note_: Using `scrollY` with disabled `paging` can be slow for large DataFrames. Rendering more than 500 rows with `paging: False` also triggers a performance-warning banner in the browser - raise or lower that threshold with `render_opts={"paging_warn_limit": N}`.
 ```python
 scroll_cfg = {
     "paging": False, # slow for large tables
     "scrollCollapse": False,
-    "scrollY": '50vh',  
+    "scrollY": '50vh',
     "scrollX": "70vw"
 }
 df2t.render(df, js_opts=scroll_cfg, to_file="scrolling_table.html")
@@ -397,18 +445,12 @@ Invalid keys are ignored by DataTables, so malformed or non-existent options **u
 
 Some DataTables options require additional extensions (e.g., FixedColumns or FixedHeader). When using render(), availability depends on the extensions loaded by the default template. When using render_inline(), you must ensure the required DataTables extensions are loaded by your application. Otherwise, the related options will be ignored or may generate JavaScript console warnings.
 
-
-For best results, start with core features such as `layout` or `language` options before exploring more advanced configurations.
-
-For a complete list of available settings, refer to the official DataTables documentation and:
-https://datatables.net/examples/
-
-It’s best to start with the core DataTables Features before adding advanced configurations.
+Start with core features such as `layout` or `language` before exploring more advanced configurations. For the full reference:
 
   * [Feature Reference](https://datatables.net/reference/feature/)
   * [Configuration Options Reference](https://datatables.net/reference/option/)
   * [Layout Configuration](https://datatables.net/reference/option/layout)
-  * [Language configuration ](https://datatables.net/reference/option/language)
+  * [Language configuration](https://datatables.net/reference/option/language)
 
 ## Additional Notes
 
@@ -419,14 +461,14 @@ For better readability in table headers, `df2tables` automatically converts unde
 To disable this automatic word wrapping behavior, add the following CSS to your custom template:
 
 ```css
-span.dt-column-title { 
-    white-space: nowrap; 
+span.dt-column-title {
+    white-space: nowrap;
 }
 ```
 
 ### Bulk Dataset Processing
 
-For exploratory data analysis across multiple datasets, you can generate tables programmatically. 
+For exploratory data analysis across multiple datasets, you can generate tables programmatically.
 The example below uses the [vega_datasets](https://github.com/altair-viz/vega_datasets) package, which provides easy access to a variety of sample datasets commonly used in data visualization and analysis.
 
 *Note: Install vega_datasets with `pip install vega_datasets` to run this example.*
@@ -441,7 +483,7 @@ The module includes handling for:
 - **Column compatibility**: Automatically converts problematic column types to string representation
 
 ### Offline Usage
-*Note: "Offline" viewing assumes internet connectivity for CDN resources - DataTables core, the DataTables extensions in use (Buttons, ColReorder, ColumnControl, FixedColumns), and jQuery. For truly offline usage, modify the template to reference local copies of these libraries instead of CDN links.*
+*Note: "Offline" viewing assumes internet connectivity for CDN resources - DataTables core (v3, dependency-free: no jQuery needed), the DataTables extensions in use (Buttons, ColReorder, ColumnControl, FixedColumns). For truly offline usage, modify the template to reference local copies of these libraries instead of CDN links.*
 
 ## Appendix: Template Customization
 
