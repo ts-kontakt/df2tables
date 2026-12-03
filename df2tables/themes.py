@@ -13,9 +13,10 @@ Each key of THEMES is also the class suffix: the table carries
 
 TABLE_THEME_PREFIX = "df2t-theme-"
 
-# Dense theme: condensed face throughout, tight rows, zebra striping and a
-# bordered header band. The thead/tbody level in every selector beats the base
-# truncation rule by specificity, never by source order.
+# Dense theme: condensed face throughout, tight rows, zebra striping and
+# per-column separators. The HEADER keeps the default look - only the font
+# family changes (see the thead rule below). The thead/tbody level in every
+# selector beats the base truncation rule by specificity, never by source order.
 CONDENSED_CSS = (
     "/* df2tables theme: condensed */\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}condensed {{\n"
@@ -30,19 +31,13 @@ CONDENSED_CSS = (
     "  border:none; border-top:1px solid var(--df2t-head-border);\n"
     "  border-bottom:1px solid var(--df2t-head-border);\n"
     "}\n"
+    # Header = exactly the default style, only the face changes. Any
+    # background/padding painted on 'thead td' also lands in DataTables 3's
+    # zero-height width-measuring row (div.dt-scroll-sizing in a second thead
+    # row) and shows up as a gray strip of extra cells under the header.
     f"table.dataTable.{TABLE_THEME_PREFIX}condensed thead td {{\n"
-    "  background:var(--df2t-head); color:var(--df2t-ink2);\n"
     "  font-family:\"IBM Plex Sans Condensed\",\"Roboto Condensed\",\"Arial Narrow\",sans-serif;\n"
-    "  font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.03em;\n"
-    "  line-height:1.15; white-space:pre-line; text-align:left; vertical-align:bottom;\n"
-    # The template pins its own header padding, so this scoped !important
-    # keeps the header identical in a full page and in a fragment.
-    "  padding:4px 4px !important;\n"
-    "  border-bottom:1px solid var(--df2t-head-border);\n"
-    "  border-right:1px solid var(--df2t-line);\n"
     "}\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}condensed thead td:last-child "
-    "{ border-right:none; }\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}condensed tbody td {{\n"
     # font-size is repeated on the cell: the template pins it there, so
     # inheritance from the table would not reach the cells.
@@ -59,74 +54,82 @@ CONDENSED_CSS = (
     "{ background:var(--df2t-zebra); }\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}condensed tbody tr:hover td "
     "{ background:var(--df2t-hover); }\n"
-    # Header controls hug the title (same packing as 'narrow').
-    f"table.dataTable.{TABLE_THEME_PREFIX}condensed .dt-column-header "
-    "{ justify-content:flex-start!important; gap:0; "
-    "width:fit-content; max-width:100%; }\n"
-    # The .dt-column-header step outranks DataTables' flex-grow:1 on the title.
-    f"table.dataTable.{TABLE_THEME_PREFIX}condensed .dt-column-header .dt-column-title "
-    "{ flex:0 1 auto!important; width:min-content; font-size:10px; "
-    "white-space:pre-line; letter-spacing:.03em; }\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}condensed .dtcc "
-    "{ gap:0; margin-left:2px; }\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}condensed .dtcc .dtcc-button "
-    "{ padding:1px; }\n"
 )
 
-# Booktabs-like theme: the text keeps the default face and only the header
-# band switches to the condensed face. No zebra, no vertical rules; a rule
-# above and below the header band and a lighter one per row.
+# Report-like typography with original-case column titles. Header borders
+# intentionally match 'condensed' exactly: single bottom/right rules, no
+# shadow, and no right rule on the last column.
 NARROW_CSS = (
     "/* df2tables theme: narrow */\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}narrow {{\n"
-    "  --df2t-ink:#101828; --df2t-ink2:#344054; --df2t-muted:#667085;\n"
-    "  --df2t-line:#ebeef1; --df2t-line-col:#edf0f3; --df2t-line2:#d4dae1;\n"
-    "  --df2t-head:#f8f9fb; --df2t-hover:#f2f7ff;\n"
+    "  --df2t-ink:#111; --df2t-ink2:#4b5563; --df2t-muted:#6b7280;\n"
+    "  --df2t-head-border:#cbd5e1; --df2t-line:#e2e8f0;\n"
+    "  --df2t-line2:#9aa3b0;\n"
+    "  --df2t-head:#eef0f4; --df2t-zebra:#f7f8fa; --df2t-hover:#e6f0ff;\n"
     "  --dt-row_alpha-stripe:0; --dt-row_alpha-hover:0; --dt-column-ordering_alpha:0;\n"
-    # Body cells keep the default face; only the header band is condensed.
-    "  font-family:Arial,Helvetica,sans-serif;\n"
-    "  font-size:13px; line-height:1.35; color:var(--df2t-ink);\n"
-    "  font-variant-numeric:tabular-nums;\n"
-    "  border-collapse:collapse; border:none; border-top:1px solid var(--df2t-line2);\n"
-    "  border-bottom:1px solid var(--df2t-line2); margin:0;\n"
-    "}\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}narrow thead td {{\n"
-    "  background:var(--df2t-head); color:var(--df2t-ink2);\n"
     "  font-family:\"IBM Plex Sans Condensed\",\"Roboto Condensed\",\"Arial Narrow\",sans-serif;\n"
-    "  font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.06em;\n"
-    "  line-height:1.15; text-align:left; vertical-align:bottom; white-space:normal;\n"
-    "  padding:4px 4px !important;\n"
-    "  border-bottom:1px solid var(--df2t-line2);\n"
-    "  border-right:1px solid var(--df2t-line);\n"
+    "  font-size:12px; line-height:1.3; letter-spacing:.01em;\n"
+    "  font-variant-numeric:tabular-nums lining-nums; font-feature-settings:\"tnum\" 1,\"lnum\" 1;\n"
+    "  border-collapse:collapse; border:none; border-top:1px solid var(--df2t-head-border);\n"
+    "  border-bottom:1px solid var(--df2t-head-border); margin:0;\n"
     "}\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}narrow thead td:last-child "
-    "{ border-right:none; }\n"
-    # Every body cell uses the same face; figures stay aligned through
-    # font-variant-numeric on the table.
+    # Header = exactly the default style, only the face changes (same contract
+    # as 'condensed'): any background/padding painted on 'thead td' also lands
+    # in DataTables 3's zero-height width-measuring row (div.dt-scroll-sizing
+    # in a second thead row) and shows up as a gray strip of extra cells under
+    # the header.
+    f"table.dataTable.{TABLE_THEME_PREFIX}narrow thead td {{\n"
+    "  font-family:\"IBM Plex Sans Condensed\",\"Roboto Condensed\",\"Arial Narrow\",sans-serif;\n"
+    "}\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}narrow tbody td {{\n"
-    "  padding:3px 8px; border-left:none; border-bottom:1px solid var(--df2t-line);\n"
-    "  border-right:1px solid var(--df2t-line-col);\n"
-    "  white-space:nowrap; line-height:1.3; background:transparent;\n"
+    "  font-size:12.5px; padding:2px 5px; border:none;\n"
+    "  white-space:nowrap; line-height:16px; background:transparent;\n"
     "  color:var(--df2t-ink);\n"
     "}\n"
+    f"table.dataTable.{TABLE_THEME_PREFIX}narrow tbody td:first-child "
+    "{ padding-left:4px; }\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}narrow tbody td:last-child "
-    "{ border-right:none; }\n"
+    "{ padding-right:6px; }\n"
+    f"table.dataTable.{TABLE_THEME_PREFIX}narrow tbody tr:nth-child(even) td "
+    "{ background:var(--df2t-zebra); }\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}narrow tbody tr:last-child td "
-    "{ border-bottom-color:var(--df2t-line2); }\n"
+    "{ border-bottom:1px solid #c9ced6; }\n"
     f"table.dataTable.{TABLE_THEME_PREFIX}narrow tbody tr:hover td "
     "{ background:var(--df2t-hover); }\n"
-    # Header controls hug the title: the group shrink-wraps and the title is
-    # pinned to its longest line, so no slack collects between text and icons.
-    f"table.dataTable.{TABLE_THEME_PREFIX}narrow .dt-column-header "
-    "{ justify-content:flex-start!important; gap:0; "
-    "width:fit-content; max-width:100%; }\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}narrow .dt-column-header .dt-column-title "
-    "{ flex:0 1 auto!important; width:min-content; font-size:10px; "
-    "white-space:normal; letter-spacing:.06em; }\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}narrow .dtcc "
-    "{ gap:0; margin-left:2px; }\n"
-    f"table.dataTable.{TABLE_THEME_PREFIX}narrow .dtcc .dtcc-button "
-    "{ padding:1px; }\n"
 )
 
-THEMES = {"condensed": CONDENSED_CSS, "narrow": NARROW_CSS}
+# Compact monospaced theme: IBM Plex Mono throughout, narrow metrics and
+# compact cells. The HEADER keeps the default look - only the font family
+# changes (see the thead rule below).
+MONO_CSS = (
+    "/* df2tables theme: mono */\n"
+    f"table.dataTable.{TABLE_THEME_PREFIX}mono {{\n"
+    "  --df2t-ink:#101828; --df2t-ink2:#344054; --df2t-muted:#667085;\n"
+    "  --df2t-head:#f2f4f7; --df2t-head-border:#d0d5dd; --df2t-line:#eaecf0;\n"
+    "  --df2t-zebra:#f9fafb; --df2t-hover:#e6f0ff;\n"
+    "  --dt-row_alpha-stripe:0; --dt-row_alpha-hover:0; --dt-column-ordering_alpha:0;\n"
+    "  font-family:\"IBM Plex Mono\",ui-monospace,\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;\n"
+    "  font-size:11px; line-height:1.3; font-variant-numeric:tabular-nums;\n"
+    "  font-feature-settings:\"tnum\" 1,\"zero\" 1; border-collapse:collapse;\n"
+    "  border:none; border-top:1px solid var(--df2t-head-border);\n"
+    "  border-bottom:1px solid var(--df2t-head-border);\n"
+    "}\n"
+    # Header = exactly the default style, only the face changes (same contract
+    # as 'condensed'/'narrow'): painting 'thead td' also paints DataTables 3's
+    # zero-height width-measuring row (div.dt-scroll-sizing in a second thead
+    # row) and it shows up as a gray strip of extra cells under the header.
+    f"table.dataTable.{TABLE_THEME_PREFIX}mono thead td {{\n"
+    "  font-family:\"IBM Plex Mono\",ui-monospace,\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;\n"
+    "}\n"
+    f"table.dataTable.{TABLE_THEME_PREFIX}mono tbody td {{\n"
+    "  font-size:11px; padding:2px 5px; border-left:none;\n"
+    "  border-bottom:1px solid var(--df2t-line); white-space:nowrap;\n"
+    "  background:transparent; color:var(--df2t-ink);\n"
+    "}\n"
+    f"table.dataTable.{TABLE_THEME_PREFIX}mono tbody tr:nth-child(even) td "
+    "{ background:var(--df2t-zebra); }\n"
+    f"table.dataTable.{TABLE_THEME_PREFIX}mono tbody tr:hover td "
+    "{ background:var(--df2t-hover); }\n"
+)
+
+THEMES = {"condensed": CONDENSED_CSS, "narrow": NARROW_CSS, "mono": MONO_CSS}

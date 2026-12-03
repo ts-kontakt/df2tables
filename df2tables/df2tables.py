@@ -67,9 +67,9 @@ except ImportError:  # plain source-dir usage
 # Visual themes live in themes.py; re-exported here so df2tables.THEMES (and
 # the CSS constants) keep working and this module stays focused on rendering.
 try:
-    from .themes import CONDENSED_CSS, NARROW_CSS, TABLE_THEME_PREFIX, THEMES
+    from .themes import CONDENSED_CSS, MONO_CSS, NARROW_CSS, TABLE_THEME_PREFIX, THEMES
 except ImportError:  # plain source-dir usage
-    from themes import CONDENSED_CSS, NARROW_CSS, TABLE_THEME_PREFIX, THEMES
+    from themes import CONDENSED_CSS, MONO_CSS, NARROW_CSS, TABLE_THEME_PREFIX, THEMES
 
 # Configuration constants
 RENDER_NUM_FUNC = "#render_num"  # Placeholder for JS function injection
@@ -152,6 +152,7 @@ __all__ = [
     "THEMES",
     "CONDENSED_CSS",
     "NARROW_CSS",
+    "MONO_CSS",
 ]
 
 
@@ -392,9 +393,15 @@ def _prepare_dataframe(df, precision, list_preview=DEFAULT_LIST_PREVIEW):
     # indexed, so each cell becomes its display text: containers get the
     # bounded basic preview (see _preview), other values their repr().
     # The n_unique computed here for detection is REUSED by the column-def
-    # builder - one scan per column, not three.
+    # builder - one scan per column, not three. Float columns are skipped:
+    # _column_def never reads their n_unique (a float column always gets the
+    # text search), while nunique() on a wide float frame was the dominant
+    # cost of this function. Same rule as process_pl().
     nunique_map = {}
     for col in df_copy.columns:
+        if pd.api.types.is_float_dtype(df_copy[col]):
+            nunique_map[col] = None
+            continue
         try:
             nunique_map[col] = df_copy[col].nunique()
         except TypeError:
@@ -529,7 +536,9 @@ def _prepare_dataframe_pl(df, precision, list_preview=LIST_PREVIEW):
     if isinstance(df, pl.Series):
         df = df.to_frame(name=df.name or "value")
 
-    return df.clone().with_columns(
+    # with_columns() already returns a new frame; clone() would copy the
+    # input once more without changing the result.
+    return df.with_columns(
         numeric().round(precision),
         pl.col(pl.List, pl.Struct, pl.Object).map_elements(
             functools.partial(_complex_cell_text, list_preview=list_preview),
@@ -688,18 +697,27 @@ def _contains_tag(template, tag_id):
     )
 
 
+def _strip_ajax_vars(template_str, template_vars):
+    """
+    render() mode, applied to the vars of ONE template text before the single
+    render pass: empty the AJAX regions the template contains and drop their
+    inner tags (those live INSIDE ajax_js, so they must never be passed as
+    replacements once the region is emptied - comnt would report them as
+    swallowed). Shared by the page and the fragment renderer.
+    """
+    for tag_id in ("ajax_js", "ajax_css"):
+        if _contains_tag(template_str, tag_id):
+            template_vars[tag_id] = ""
+    for tag_id in _AJAX_INNER_TAGS:
+        template_vars.pop(tag_id, None)
+
+
 def _render_html_template(template_path, template_vars, *, strip_ajax=False):
     """Render once from original template text, never from rendered output."""
     template_str = _template_text(template_path)
     template_vars = template_vars.copy()
-
     if strip_ajax:
-        for tag_id in ("ajax_js", "ajax_css"):
-            if _contains_tag(template_str, tag_id):
-                template_vars[tag_id] = ""
-        for tag_id in _AJAX_INNER_TAGS:          # was: 4 names in two places
-            template_vars.pop(tag_id, None)
-
+        _strip_ajax_vars(template_str, template_vars)
     return _render_html_template_text(template_str, template_vars)
 
 
@@ -717,11 +735,7 @@ def _render_inline_template(template_path, template_vars, add_scripts,
         if key != "table_markup" and _contains_tag(fragment_template, key)
     }
     if strip_ajax:
-        for tag_id in ("ajax_js", "ajax_css"):
-            if _contains_tag(fragment_template, tag_id):
-                replacements[tag_id] = ""
-        for tag_id in _AJAX_INNER_TAGS:          # was: 4 names in two places
-            replacements.pop(tag_id, None)
+        _strip_ajax_vars(fragment_template, replacements)
     rendered = _render_html_template_text(fragment_template, replacements)
     return scripts + template_vars["table_markup"] + rendered
 
@@ -920,6 +934,28 @@ def _apply_format_negatives(df_prepared, columns_defs, format_negatives):
     )
 
 
+def _table_vars(df, precision, final_opts, format_negatives, *, include_data):
+    """
+    The template vars every mode fills the same way: tab_data (the JSON rows,
+    '[]' when include_data=False - render_ajax() fetches them at runtime),
+    tab_columns and search_columns. The column policy, the reorder control and
+    the negative-number renderer are applied here, once for every entry point.
+    """
+    data_arrays, columns_defs, search_columns, df_prepared = _process_dataframe(
+        df, precision, final_opts, include_data=include_data
+    )
+    _apply_reorder(final_opts, columns_defs)
+    _apply_format_negatives(df_prepared, columns_defs, format_negatives)
+    return {
+        # rows are already cleaned/labelled by the backend pipeline
+        "tab_data": _js_json(
+            data_arrays, cls=DataJSONEncoder, separators=(",", ":"), allow_nan=False
+        ),
+        "tab_columns": _columns_to_json(columns_defs),
+        "search_columns": _js_json(search_columns, separators=(",", ":")),
+    }
+
+
 def _with_table_classes(attrs, *extra):
     """
     Add classes to the <table> attributes (in place), keeping the caller's own.
@@ -931,6 +967,40 @@ def _with_table_classes(attrs, *extra):
         if cls and cls not in classes:
             classes.append(cls)
     attrs["class"] = " ".join(classes)
+    return attrs
+
+
+def _fragment_table_attrs(render_opts, table_attrs):
+    """
+    The <table> attributes of a fragment - render_inline() and render_ajax()
+    in inline mode share this ONE id policy: table_attrs['id'], else a fresh
+    UUID when unique_id=True, else render_opts['table_id'], else a fresh short
+    id per call. A pinned id is the caller's, so the caller keeps it unique on
+    the page. The fragment class scopes FRAGMENT_CSS to this widget; a caller's
+    class replaces the default one (it never accumulates on top of it).
+
+    Takes the RAW render_opts on purpose: the default table_id belongs to full
+    pages, not fragments. Both fragment entry points choose attributes before
+    rendering; a second resolution pass would also report the private
+    '_table_attrs' key as unknown.
+    """
+    opts = render_opts if isinstance(render_opts, dict) else {}
+    attrs = _with_table_classes({
+        "class": opts.get(
+            "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
+        ),
+        **(table_attrs or {}),
+    }, FRAGMENT_TABLE_CLASS)
+    explicit_id = (table_attrs or {}).get("id")
+    if explicit_id:
+        attrs["id"] = explicit_id
+    elif opts.get("unique_id"):
+        attrs["id"] = f"id_{uuid.uuid4().hex}"
+    elif opts.get("table_id"):
+        attrs["id"] = opts["table_id"]
+    else:
+        attrs.pop("id", None)
+        attrs["id"] = f"dt_{uuid.uuid4().hex[:8]}"
     return attrs
 
 
@@ -1043,6 +1113,8 @@ def _base_template_vars(final_opts, title, precision, fragment=False):
                 "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
             ),
         }
+        if fragment:
+            _with_table_classes(attrs, FRAGMENT_TABLE_CLASS)
     # The theme class lands on <table> in every mode from this one place (the
     # fragment paths have already put FRAGMENT_TABLE_CLASS on the same attrs).
     # The class is tied to the emitted CSS: a theme skipped by the fragment_css
@@ -1171,25 +1243,23 @@ def render(
     if num_html is not _UNSET:
         format_negatives = num_html
     if _table_attrs is not None:
+        # Fragments supply their final attributes. Reuse the resolved class
+        # instead of the earlier raw default, which lost custom classes and
+        # made fragment state disagree with the caller's render_opts.
         final_opts["_table_attrs"] = _table_attrs
         final_opts["unique_id"] = False
+        final_opts["default_table_class"] = _table_attrs.get(
+            "class", final_opts["default_table_class"]
+        )
 
-    data_arrays, columns_defs, search_columns, df_prepared = _process_dataframe(
-        df, precision, final_opts
+    # rows are embedded in the page, so they are materialized (include_data)
+    table_vars = _table_vars(
+        df, precision, final_opts, format_negatives, include_data=True
     )
-    _apply_reorder(final_opts, columns_defs)
-    _apply_format_negatives(df_prepared, columns_defs, format_negatives)
-
     template_vars = _base_template_vars(
         final_opts, title, precision, fragment=_inline_scripts is not None
     )
-    # rows are already cleaned/labelled by the backend pipeline
-    template_vars["tab_data"] = _js_json(
-        data_arrays, cls=DataJSONEncoder, separators=(",", ":"), allow_nan=False
-    )
-    template_vars["tab_columns"] = _columns_to_json(columns_defs)
-    template_vars["search_columns"] = _js_json(search_columns, separators=(",", ":"))
-
+    template_vars.update(table_vars)
     template_vars["js_opts"] = _js_json(_merge_buttons(js_opts, buttons))
 
     if _inline_scripts is None:
@@ -1211,8 +1281,9 @@ def render_inline(df, table_attrs=None, add_scripts=False, **kwargs):
     Renders a DataFrame as inline HTML for embedding in existing pages.
 
     Each call generates a unique table id by default, so several tables can
-    be embedded on one page without DOM id collisions (pass an explicit
-    'id' via table_attrs to control it yourself).
+    be embedded on one page without DOM id collisions. To control the id
+    yourself pass table_attrs={'id': ...} (or render_opts['table_id']; the
+    table_attrs id wins) - a pinned id is yours to keep unique on the page.
 
     Args:
         df: DataFrame to render (pandas or polars)
@@ -1235,15 +1306,10 @@ def render_inline(df, table_attrs=None, add_scripts=False, **kwargs):
             "'title' argument is ignored in render_inline - no page title in inline mode"
         )
 
-    # Choose the final attributes before rendering. Both table markup and
-    # TABLE_ID are filled in the same pass; no rendered HTML is scanned again.
-    render_opts = kwargs.get("render_opts") or {}
-    attrs = _with_table_classes({
-        "class": render_opts.get(
-            "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
-        ),
-        **(table_attrs or {}),
-    }, FRAGMENT_TABLE_CLASS)
+    # Choose the final attributes before rendering (ONE id policy for every
+    # fragment, see _fragment_table_attrs). Both table markup and TABLE_ID are
+    # filled in the same pass; no rendered HTML is scanned again.
+    attrs = _fragment_table_attrs(kwargs.get("render_opts"), table_attrs)
     return render(
         df,
         to_file=None,
@@ -1335,7 +1401,9 @@ def render_ajax(
 
     Non-obvious arguments: fetch_opts is merged into fetch() (defaults to
     {"credentials": "same-origin"}); add_scripts prepends the DataTables CDN
-    assets in fragment mode; table_attrs adds <table> attributes. Every
+    assets in fragment mode; table_attrs adds <table> attributes. The
+    fragment's id is table_attrs['id'], else render_opts['table_id'], else a
+    fresh unique id per call - the same policy as render_inline(). Every
     render() option (precision, format_negatives, buttons, render_opts,
     js_opts, ...) applies unchanged. Full parameter docs and a Flask
     example live in README.md.
@@ -1349,40 +1417,29 @@ def render_ajax(
         raise TypeError(f"data_url must be a str, got {type(data_url).__name__}")
 
     if not full_page:
-        # Inline fragment (default): retain the existing AJAX table markup
-        # and id precedence, but choose everything before the render pass.
-        # No inline width here on purpose: 'width:100%' would beat the
-        # max-content rule of FRAGMENT_CSS (inline beats a stylesheet), and
-        # with fragment_css=False DataTables' own CSS supplies the 100% anyway.
-        inline_attrs = _with_table_classes({
-            "class": final_opts.get(
-                "default_table_class", DEFAULT_RENDER_OPTS["default_table_class"]
-            ),
-            **(table_attrs or {}),
-        }, FRAGMENT_TABLE_CLASS)
-        explicit_id = (render_opts or {}).get("table_id") or (table_attrs or {}).get("id")
-        if explicit_id:
-            inline_attrs["id"] = explicit_id
-        else:
-            inline_attrs.pop("id", None)
-            inline_attrs["id"] = f"id_{uuid.uuid4().hex}"
-        final_opts["_table_attrs"] = inline_attrs
+        # Inline fragment (default). No inline width here on purpose:
+        # 'width:100%' would beat the max-content rule of FRAGMENT_CSS (inline
+        # beats a stylesheet), and with fragment_css=False DataTables' own CSS
+        # supplies the 100% anyway.
+        final_opts["_table_attrs"] = _fragment_table_attrs(render_opts, table_attrs)
         final_opts["unique_id"] = False
+        final_opts["default_table_class"] = final_opts["_table_attrs"]["class"]
+        if to_file:
+            warnings.warn(
+                "to_file writes the inline fragment; pass full_page=True for a "
+                "standalone page."
+            )
 
     # Rows are intentionally NOT materialized here - only columns/search
-    # definitions are baked into the page (include_data=False).
-    _, columns_defs, search_columns, df_prepared = _process_dataframe(
-        df, precision, final_opts, include_data=False
+    # definitions are baked into the page (include_data=False -> tab_data
+    # '[]'; the rows arrive via fetch(), never embedded).
+    table_vars = _table_vars(
+        df, precision, final_opts, format_negatives, include_data=False
     )
-    _apply_reorder(final_opts, columns_defs)
-    _apply_format_negatives(df_prepared, columns_defs, format_negatives)
-
     template_vars = _base_template_vars(
         final_opts, title, precision, fragment=not full_page
     )
-    template_vars["tab_data"] = "[]"  # rows arrive via fetch(), never embedded
-    template_vars["tab_columns"] = _columns_to_json(columns_defs)
-    template_vars["search_columns"] = _js_json(search_columns, separators=(",", ":"))
+    template_vars.update(table_vars)
     template_vars["data_url"] = _js_json(str(data_url), ensure_ascii=False)
     template_vars["button_label"] = _js_json(str(button_label), ensure_ascii=False)
     template_vars["autoload"] = _js_json(bool(autoload))
@@ -1397,24 +1454,19 @@ def render_ajax(
             template_vars[tag_id] = _js_json(text)
     template_vars["js_opts"] = _js_json(_merge_buttons(js_opts, buttons))
 
-    # NOTE: ajax_js / ajax_css are deliberately NOT passed - those regions
-    # of the single template stay alive here (render() strips them instead).
-    html_content = _render_html_template(templ_path, template_vars)
-
     if full_page:
-        return _emit(html_content, to_file, startfile)
+        # NOTE: ajax_js / ajax_css are deliberately NOT passed - those regions
+        # of the single template stay alive here (render() strips them instead).
+        return _emit(
+            _render_html_template(templ_path, template_vars), to_file, startfile
+        )
 
-    # Select and render the original regions once. Marker-like cell values
-    # and table attributes are replacement values, never template syntax.
-    ajax_css = comnt.get_tag_content("ajax_css", _template_text(templ_path))
+    # Fragment: select and render the original regions once. Marker-like cell
+    # values and table attributes are replacement values, never template syntax.
+    ajax_css = comnt.get_tag_content("ajax_css", template_str)
     fragment = _render_inline_template(templ_path, template_vars, add_scripts)
     fragment = _fragment_style(final_opts, ajax_css) + fragment
-
     if to_file:
-        warnings.warn(
-            "to_file writes the inline fragment; pass full_page=True for a "
-            "standalone page."
-        )
         return _emit(fragment, to_file, startfile)
     return fragment
 
@@ -1422,11 +1474,14 @@ def render_ajax(
 def render_nb(df, iframe=True, height=500, **kwargs):
     """
     Render a DataFrame as interactive HTML within a notebook environment.
+
+    Every notebook table gets a unique id (several cells render several
+    tables; with iframe=False they share one page) and never the logo - the
+    caller's render_opts entries are kept, these two are always forced.
     """
-    if "render_opts" in kwargs:
-        render_opts = dict(kwargs.get("render_opts") or {})
-        render_opts.update({"unique_id": True, "display_logo": False})
-        kwargs["render_opts"] = render_opts
+    render_opts = dict(kwargs.get("render_opts") or {})
+    render_opts.update({"unique_id": True, "display_logo": False})
+    kwargs["render_opts"] = render_opts
     html_content = render(
         df,
         to_file=None,
