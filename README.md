@@ -75,6 +75,11 @@ render_nb(df, iframe=False)   # render inline, without the iframe wrapper
 ```
 *`df2t.show` is an alias for `render_nb`. Notebook rendering is currently supported in Jupyter, VS Code notebooks and marimo.*
 
+Every notebook table gets a unique table ID and the DataTables logo is disabled,
+even when `render_opts` is omitted. With `iframe=False`, multiple tables can
+therefore share one notebook page without ID collisions. Other caller-provided
+`render_opts` are preserved.
+
 ## Main Functions
 
 ### render
@@ -118,8 +123,8 @@ df2t.render(
 - `load_column_control` (bool): Enable the DataTables ColumnControl extension, which adds the per-column order/search icons and dropdown filters described above. When `False`, that per-column UI is omitted (default: True)
 - `reorder` (bool): Enable column reordering functionality. Requires `load_column_control=True` (default: False)
 - `dropdown_select_threshold` (int): Maximum number of unique values for a column to get a dropdown filter instead of a text filter. Applies to integer and non-numeric (string/categorical) columns; floating-point columns always get a text filter regardless of this threshold (default: 9)
-- `table_id` (str): HTML ID for the table element in the generated page (default: "pd_datatab")
-- `unique_id` (bool): Generate unique UUID-based table ID for multiple tables on one page (default: False; takes precedence over `table_id`)
+- `table_id` (str): HTML ID for the table element in the generated page (default: `"pd_datatab"`). Inline fragments use their own automatic ID unless this option is set explicitly.
+- `unique_id` (bool): Generate unique UUID-based table ID for multiple tables on one page (default: False; takes precedence over `table_id`; `table_attrs['id']` has final precedence in fragments)
 - `default_table_class` (str): CSS classes for the table element in the generated page (default: "display compact hover order-column")
 - `add_expand_btn` (bool): Add expand/collapse button for row details (default: True)
 - `display_logo` (bool): Display DataTables logo (default: False)
@@ -129,7 +134,7 @@ df2t.render(
 - `list_preview` (int): How many elements of a list/dict cell are shown in its basic preview before the tail is elided (default: 5)
 - `paging_warn_limit` (int | None): Row-count threshold for the in-page performance warning when paging is disabled; `None` keeps the template default (500) (default: None)
 - `fragment_css` (bool): Include the portable layout `<style>` block in inline fragments; set to `False` when the host page styles the table itself (default: True)
-- `table_theme` (str | None): Apply a visual theme - `"condensed"` or `"narrow"`; `None` is the built-in look (see [Table themes](#table-themes)) (default: None)
+- `table_theme` (str | None): Apply a visual theme - `"condensed"`, `"narrow"` or `"mono"`; `None` is the built-in look (see [Table themes](#table-themes)) (default: None)
 
 **Returns:**
 
@@ -169,7 +174,7 @@ This function is designed for integration with web applications and has the foll
 - Useful for pages with multiple tables, as you can assign unique IDs via the `table_attrs` dictionary (e.g., `{'id': 'my-unique-table'}`)
 - By default (`add_scripts=False`), the snippet does not include the DataTables library or its extension assets - you must include them manually in your host HTML page for the table to work. Set `add_scripts=True` to prepend the CDN `<link>`/`<script>` assets to the returned snippet.
 
-The **`table_attrs`** argument accepts a dictionary of HTML table attributes, such as an ID or CSS class. This is especially useful for multiple tables on a single page (each must have a different ID). For `render_inline`, use `table_attrs` instead of the `render_opts['table_id']` option. If you don't pass an `id`, each call generates its own unique one automatically.
+The **`table_attrs`** argument accepts a dictionary of HTML table attributes, such as an ID or CSS class. This is especially useful for multiple tables on a single page (each must have a different ID). Both fragment APIs use the same ID policy: `table_attrs['id']` wins; otherwise `unique_id=True` generates a UUID, an explicitly supplied `render_opts['table_id']` is used, and with neither option the fragment gets a fresh short ID. The full-page default `pd_datatab` is not used for fragments. A pinned ID is yours to keep unique on the page.
 
 **Note:** Some arguments from `render()` are not applicable here, such as `title`, `display_logo`, or `startfile`, because the returned HTML contains only the table element and its initialization script.
 
@@ -252,7 +257,7 @@ By default it returns an **inline fragment**, the same shape as `render_inline()
 - `templ_path`: path to the HTML template - a custom template must contain the same comnt tags as the bundled `datatable_templ.html`, **including the AJAX loader regions and the `data_url` / `button_label` / `autoload` / `fetch_opts` tags** (see [Custom Templates](#custom-templates)). The `msg_loading` / `msg_loaded` / `msg_error` / `msg_retry` tags are optional: an older template without them simply keeps its own hard-coded texts (no error)
 - `full_page`: return a complete standalone HTML document instead of the default inline fragment
 - `add_scripts`: prepend the DataTables CDN `<link>`/`<script>` block (inline mode only; default: False)
-- `table_attrs`: extra HTML attributes for the `<table>` element (inline mode only). If you don't pin an `id` here (or via `render_opts['table_id']`), each call generates its own unique one automatically
+- `table_attrs`: extra HTML attributes for the `<table>` element (inline mode only). Uses the same ID policy as `render_inline()`: `table_attrs['id']`, else `unique_id=True`, else an explicit `render_opts['table_id']`, else a fresh short ID
 
 **Returns:**
 
@@ -351,6 +356,24 @@ The following are kept for backward compatibility but will be removed in a futur
 - `num_html` - renamed to `format_negatives`; pass `format_negatives=...` instead
 - `load_datatables()` - **removed** (it was a no-op and hasn't been needed since v0.1.8); any remaining import of it now fails - just delete it
 
+## Changelog
+
+### 0.5.0
+
+- Rendering internals share one table-variable pipeline and one fragment
+  attribute policy; AJAX fragments no longer render and discard a full page.
+- Pandas preparation skips the unused `nunique()` calculation for float
+  columns, and Polars preparation avoids a redundant `clone()`.
+- `render_nb()` always forces a unique table ID and disables the logo while
+  preserving other caller options.
+- Added the compact IBM Plex Mono `mono` theme. Reworked `narrow` around the
+  ATH report's condensed typography, compact cells and zebra rows, keeping
+  column titles in their original case.
+- All three themes keep the DEFAULT header styling and only switch the
+  header's font family to the theme face and its font size to 11px (a styled
+  header made DataTables 3's width-measuring row show as a gray strip of
+  extra cells under the header).
+
 ## Table themes
 
 A ready-made visual style can be switched on with one option, in all three
@@ -363,9 +386,27 @@ df2tables.render(df, render_opts={"table_theme": "condensed"})
 Built-in themes (`list(df2tables.THEMES)`):
 
 - **`condensed`** — dense look: condensed face throughout, zebra striping,
-  per-column separators.
-- **`narrow`** — booktabs look: body keeps the default face, condensed header
-  band, no zebra.
+  per-column separators. The header keeps the default styling; only its font
+  changes (family + 11px size).
+- **`narrow`** — compact ATH-report styling: IBM Plex Sans Condensed
+  throughout, tight cells and zebra rows. The header keeps the default
+  styling (only the font changes: family + 11px size); column titles keep
+  their original case.
+- **`mono`** — compact IBM Plex Mono styling with narrow, fixed-width metrics,
+  tabular figures and zebra rows. The header keeps the default styling (only
+  the font changes: family + 11px size); column titles keep their original
+  case.
+
+For example:
+
+```python
+df2tables.render(df, render_opts={"table_theme": "mono"})
+```
+
+The themes name IBM Plex Mono / IBM Plex Sans Condensed in their font stacks;
+the package does not download fonts. Install the IBM Plex fonts locally or load
+them in the host page when those exact faces are required. Otherwise the CSS
+falls back to the listed system monospace/condensed fonts.
 
 A theme is a pure CSS layer on top of the layout — it never touches the data
 or the DataTables features, works in fragments and full pages alike, and is
